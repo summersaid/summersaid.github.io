@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Enviar presupuesto</title>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:#fff;color:#0b0f0d;font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;display:flex;flex-direction:column}
+header{background:#00a86b;color:#04140d;padding:22px 20px}
+header h1{margin:0;font-size:30px;line-height:1.05;font-weight:800}
+main{padding:22px 20px;flex:1;display:flex;flex-direction:column;gap:14px;max-width:560px;width:100%;margin:0 auto}
+.card{border:1.5px solid #e3e8e5;border-radius:14px;padding:16px}
+.card h2{margin:0;font-size:22px}
+.meta{color:#5b6660;font-size:15px}
+.tot{font-size:30px;font-weight:800;margin-top:6px}
+.file{display:flex;align-items:center;gap:10px;font-size:15px;color:#5b6660}
+.file b{color:#0b0f0d}
+button{border:0;border-radius:14px;padding:16px;font:800 19px "Schibsted Grotesk",sans-serif;background:#25d366;color:#04140d;min-height:56px;cursor:pointer;width:100%}
+button.sec{background:transparent;border:1.5px solid #e3e8e5;font-size:16px;font-weight:700;min-height:48px}
+button:focus-visible{outline:3px solid #00a86b;outline-offset:2px}
+.msg{font-size:15px;color:#5b6660}
+.err{background:#ffd6e0;color:#7a1f37;border-radius:10px;padding:12px}
+</style>
+</head>
+<body>
+<header><h1>Enviar presupuesto</h1></header>
+<main>
+  <div class="card" id="res"><span class="meta">Cargando…</span></div>
+  <button id="bShare" disabled>Enviar por WhatsApp</button>
+  <button class="sec" id="bDl" disabled>Descargar el PDF</button>
+  <p class="msg" id="msg">Tocá el botón, elegí WhatsApp y después el contacto. Le llega el PDF como archivo.</p>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pesos = n => "$ " + Math.round(n).toLocaleString("es-AR");
+const nombrePDF = l => ["Presupuesto", l.cliente, l.grado].filter(Boolean).join(" - ").replace(/[\\/:*?"<>|]/g, "-") + ".pdf";
+function armarPDF(L) {
+  const {jsPDF} = window.jspdf;
+  const doc = new jsPDF({unit: "mm", format: "a4"});
+  const W = 210, M = 18;
+  doc.setFont("helvetica", "bold"); doc.setFontSize(20); doc.setTextColor(31, 42, 68);
+  doc.text("Presupuesto de útiles escolares", M, 26);
+  doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); doc.setTextColor(107, 114, 128);
+  doc.text(L.fecha, W - M, 26, {align: "right"});
+  let y = 35;
+  for (const [k, v] of [["CLIENTE", L.cliente], ["COLEGIO", L.colegio], ["SALA / GRADO", L.grado]]) {
+    if (!v) continue;
+    doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); doc.setTextColor(107, 114, 128); doc.text(k, M, y);
+    doc.setFont("helvetica", "bold"); doc.setFontSize(10.5); doc.setTextColor(31, 42, 68); doc.text(String(v), M + 30, y);
+    y += 6;
+  }
+  doc.setDrawColor(58, 91, 160); doc.setLineWidth(0.6); doc.line(M, y, W - M, y);
+  const body = L.items.filter(i => i.cantidad > 0).map(it => {
+    const pu = it.precio;
+    return [{content: it.producto + (it.detalle ? "\n" + it.detalle : "")}, String(it.cantidad), pu != null ? pesos(pu) : "a confirmar", pu != null ? pesos(pu * it.cantidad) : "a confirmar"];
+  });
+  doc.autoTable({
+    startY: y + 7, margin: {left: M, right: M},
+    head: [["ARTÍCULO", "CANT.", "PRECIO UNIT.", "SUBTOTAL"]], body,
+    theme: "plain",
+    headStyles: {fillColor: [31, 42, 68], textColor: 255, fontStyle: "bold", fontSize: 8.5, cellPadding: 3},
+    bodyStyles: {fontSize: 9.5, textColor: [31, 42, 68], cellPadding: 3},
+    alternateRowStyles: {fillColor: [247, 248, 250]},
+    columnStyles: {0: {cellWidth: "auto"}, 1: {halign: "right", cellWidth: 16}, 2: {halign: "right", cellWidth: 28}, 3: {halign: "right", cellWidth: 28}},
+    didParseCell: d => { if (d.section === "head" && d.column.index > 0) d.cell.styles.halign = "right"; if (d.section === "body" && d.column.index >= 2 && d.cell.raw === "a confirmar") { d.cell.styles.textColor = [180, 83, 9]; d.cell.styles.fontStyle = "italic"; } },
+    willDrawCell: d => { if (d.section === "body" && d.column.index === 0) { d.doc.setDrawColor(229, 231, 235); d.doc.setLineWidth(0.2); } }
+  });
+  y = doc.lastAutoTable.finalY + 3;
+  doc.setFillColor(58, 91, 160); doc.rect(W - M - 72, y, 72, 11, "F");
+  doc.setTextColor(255); doc.setFont("helvetica", "bold"); doc.setFontSize(9.5); doc.text("TOTAL", W - M - 40, y + 7.2, {align: "right"});
+  doc.setFontSize(12.5); doc.text(pesos(L.total), W - M - 3, y + 7.4, {align: "right"});
+  y += 17;
+  if (L.sinPrecio) { doc.setFont("helvetica", "italic"); doc.setFontSize(8.5); doc.setTextColor(107, 114, 128); doc.text(`${L.sinPrecio} artículo${L.sinPrecio > 1 ? "s" : ""} con precio a confirmar, no incluido${L.sinPrecio > 1 ? "s" : ""} en el total.`, M, y); y += 8; }
+  if (L.faltantes.length) {
+    if (y > 250) { doc.addPage(); y = 24; }
+    y += 4;
+    doc.setFont("helvetica", "bold"); doc.setFontSize(12); doc.setTextColor(31, 42, 68); doc.text("Pendiente", M, y); y += 5;
+    doc.setFont("helvetica", "italic"); doc.setFontSize(8.5); doc.setTextColor(107, 114, 128); doc.text("Estos artículos de la lista no están incluidos en el presupuesto:", M, y); y += 6;
+    doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); doc.setTextColor(31, 42, 68);
+    for (const f of L.faltantes) { if (y > 282) { doc.addPage(); y = 24; } doc.text("•  " + f, M + 2, y); y += 5.2; }
+  }
+  return doc.output("blob");
+}
+
+function leer() {
+  const h = location.hash.slice(1);
+  if (!h) return null;
+  const b = atob(h.replace(/-/g, "+").replace(/_/g, "/"));
+  const d = JSON.parse(new TextDecoder().decode(Uint8Array.from(b, c => c.charCodeAt(0))));
+  return {cliente: d.c, colegio: d.co || "", grado: d.g || "", fecha: d.f, total: d.t || 0, sinPrecio: d.s || 0,
+    items: (d.i || []).map(([producto, detalle, cantidad, precio]) => ({producto, detalle, cantidad, precio})), faltantes: d.p || []};
+}
+let L = null, archivo = null;
+try { L = leer(); } catch (e) {}
+if (!L) {
+  $("res").innerHTML = `<div class="err">Este link no trae un presupuesto. Volvé a la app y tocá "Enviar por WhatsApp" de nuevo.</div>`;
+  $("bShare").hidden = $("bDl").hidden = true; $("msg").hidden = true;
+} else {
+  $("res").innerHTML = `<h2>${esc(L.cliente)}</h2><div class="meta">${esc([L.colegio, L.grado].filter(Boolean).join(" · "))}</div><div class="tot">${pesos(L.total)}</div>`;
+  archivo = new File([armarPDF(L)], nombrePDF(L), {type: "application/pdf"});
+  $("res").insertAdjacentHTML("beforeend", `<div class="file">Archivo: <b>${esc(archivo.name)}</b></div>`);
+  $("bShare").disabled = $("bDl").disabled = false;
+  if (!(navigator.canShare && navigator.canShare({files: [archivo]}))) {
+    $("bShare").hidden = true;
+    $("msg").textContent = "Este navegador no deja compartir archivos. Abrí el link en Chrome, o descargá el PDF y mandalo con el clip de WhatsApp.";
+  }
+}
+$("bShare").onclick = async () => {
+  try { await navigator.share({files: [archivo]}); }
+  catch (e) { if (e.name !== "AbortError") $("msg").textContent = "No se pudo abrir el menú para compartir. Probá de nuevo o descargá el PDF."; }
+};
+$("bDl").onclick = () => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(archivo); a.download = archivo.name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+};
+}
+</script>
+</body>
+</html>
