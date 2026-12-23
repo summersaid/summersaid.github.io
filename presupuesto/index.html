@@ -42,13 +42,13 @@ button:focus-visible{outline:3px solid #00a86b;outline-offset:2px}
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const pesos = n => "$ " + Math.round(n).toLocaleString("es-AR");
-const nombrePDF = l => ["Presupuesto", l.cliente, l.grado].filter(Boolean).join(" - ").replace(/[\\/:*?"<>|]/g, "-") + ".pdf";
+const nombrePDF = l => l.titulo ? `Pedido librería - ${l.fecha.replace(/\//g, "-")}.pdf` : ["Presupuesto", l.cliente, l.grado].filter(Boolean).join(" - ").replace(/[\\/:*?"<>|]/g, "-") + ".pdf";
 function armarPDF(L) {
   const {jsPDF} = window.jspdf;
   const doc = new jsPDF({unit: "mm", format: "a4"});
   const W = 210, M = 18;
   doc.setFont("helvetica", "bold"); doc.setFontSize(20); doc.setTextColor(31, 42, 68);
-  doc.text("Presupuesto de útiles escolares", M, 26);
+  doc.text(L.titulo || "Presupuesto de útiles escolares", M, 26);
   doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); doc.setTextColor(107, 114, 128);
   doc.text(L.fecha, W - M, 26, {align: "right"});
   let y = 35;
@@ -60,8 +60,8 @@ function armarPDF(L) {
   }
   doc.setDrawColor(58, 91, 160); doc.setLineWidth(0.6); doc.line(M, y, W - M, y);
   const body = L.items.filter(i => i.cantidad > 0).map(it => {
-    const pu = it.precio;
-    return [{content: it.producto + (it.detalle ? "\n" + it.detalle : "")}, String(it.cantidad), pu != null ? pesos(pu) : "a confirmar", pu != null ? pesos(pu * it.cantidad) : "a confirmar"];
+    const pu = it.precio, sub = it.subtotal ?? (pu != null ? pu * it.cantidad : null);
+    return [{content: it.producto + (it.detalle ? "\n" + it.detalle : "")}, String(it.cantidad), pu != null ? pesos(pu) : sub != null ? "varios" : "a confirmar", sub != null ? pesos(sub) : "a confirmar"];
   });
   doc.autoTable({
     startY: y + 7, margin: {left: M, right: M},
@@ -96,8 +96,8 @@ function leer() {
   if (!h) return null;
   const b = atob(h.replace(/-/g, "+").replace(/_/g, "/"));
   const d = JSON.parse(new TextDecoder().decode(Uint8Array.from(b, c => c.charCodeAt(0))));
-  return {cliente: d.c, colegio: d.co || "", grado: d.g || "", fecha: d.f, total: d.t || 0, sinPrecio: d.s || 0,
-    items: (d.i || []).map(([producto, detalle, cantidad, precio]) => ({producto, detalle, cantidad, precio})), faltantes: d.p || []};
+  return {titulo: d.k === "lib" ? "Pedido de útiles escolares" : "", cliente: d.c, colegio: d.co || "", grado: d.g || "", fecha: d.f, total: d.t || 0, sinPrecio: d.s || 0,
+    items: (d.i || []).map(([producto, detalle, cantidad, precio, subtotal]) => ({producto, detalle, cantidad, precio, subtotal})), faltantes: d.p || []};
 }
 let L = null, archivo = null;
 try { L = leer(); } catch (e) {}
@@ -105,7 +105,8 @@ if (!L) {
   $("res").innerHTML = `<div class="err">Este link no trae un presupuesto. Volvé a la app y tocá "Enviar por WhatsApp" de nuevo.</div>`;
   $("bShare").hidden = $("bDl").hidden = true; $("msg").hidden = true;
 } else {
-  $("res").innerHTML = `<h2>${esc(L.cliente)}</h2><div class="meta">${esc([L.colegio, L.grado].filter(Boolean).join(" · "))}</div><div class="tot">${pesos(L.total)}</div>`;
+  $("res").innerHTML = `<h2>${esc(L.titulo ? "Pedido a librería" : L.cliente)}</h2><div class="meta">${esc([L.colegio, L.grado].filter(Boolean).join(" · "))}</div><div class="tot">${pesos(L.total)}</div>`;
+  if (L.titulo) { document.title = "Enviar pedido"; document.querySelector("header h1").textContent = "Enviar pedido"; }
   archivo = new File([armarPDF(L)], nombrePDF(L), {type: "application/pdf"});
   $("res").insertAdjacentHTML("beforeend", `<div class="file">Archivo: <b>${esc(archivo.name)}</b></div>`);
   $("bShare").disabled = $("bDl").disabled = false;
